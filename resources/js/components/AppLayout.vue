@@ -22,7 +22,7 @@ const nav=[{label:'Dashboard',href:'/dashboard',icon:LayoutDashboard},{label:'Da
     </aside>
     <main class="min-w-0 flex-1">
       <header class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur md:px-8">
-        <div class="flex items-center gap-3"><button class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 lg:hidden" @click="open=true"><Menu :size="20"/></button><div><p class="text-xs font-medium text-slate-400">Operasional perkebunan</p><p class="text-sm font-bold text-slate-800">{{new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date())}}</p></div></div>
+        <div class="flex items-center gap-3"><button class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 lg:hidden" @click="open=true"><Menu :size="20"/></button><div><p class="text-xs font-medium text-slate-400">Operasional perkebunan</p><p class="text-sm font-bold text-slate-800">{{new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Jakarta'}).format(new Date())}}</p></div></div>
         <div class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-600"><CalendarDays :size="16"/><span class="hidden sm:inline">Zona Asia/Jakarta</span></div>
       </header>
       <div class="p-4 md:p-7 lg:p-8">

@@ -5,8 +5,9 @@ import { router } from '@inertiajs/vue3';
 import { Users, UserCheck, Clock3, Blocks, ClipboardCheck, CheckCircle2, CircleDashed, Plus, WalletCards, TrendingUp } from '@lucide/vue';
 import { onMounted, ref } from 'vue';
 import Chart from 'chart.js/auto';
+import { formatIndonesianDate, getTodayInJakarta } from '../../dates';
 const props=defineProps<{ dashboard: any; filters:any }>();
-const applyPreset=(preset:string)=>{const d=new Date();const end=d.toISOString().slice(0,10);let start=end;if(preset==='week'){d.setDate(d.getDate()-6);start=d.toISOString().slice(0,10)}if(preset==='month'){d.setDate(1);start=d.toISOString().slice(0,10)}router.get('/dashboard',{start,end},{preserveState:false})};
+const applyPreset=(preset:string)=>{const end=getTodayInJakarta();const d=new Date(`${end}T00:00:00Z`);let start=end;if(preset==='week'){d.setUTCDate(d.getUTCDate()-6);start=d.toISOString().slice(0,10)}if(preset==='month'){d.setUTCDate(1);start=d.toISOString().slice(0,10)}router.get('/dashboard',{start,end},{preserveState:false})};
 const applyFilter=()=>router.get('/dashboard',{start:(document.querySelector('#dash-start') as HTMLInputElement)?.value,end:(document.querySelector('#dash-end') as HTMLInputElement)?.value,jenis_id:(document.querySelector('#dash-type') as HTMLSelectElement)?.value,blok_id:(document.querySelector('#dash-block') as HTMLSelectElement)?.value,pekerja_id:(document.querySelector('#dash-worker') as HTMLSelectElement)?.value},{preserveState:false});
 const rupiah=(n:any)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n||0));
 const trend=ref<HTMLCanvasElement|null>(null);
@@ -54,7 +55,7 @@ onMounted(() => {
   <header class="mb-7 flex flex-wrap items-end justify-between gap-4">
     <div>
       <p class="mb-1 text-xs font-bold uppercase tracking-[0.18em] text-emerald-600">Dashboard operasional</p>
-      <h1 class="text-2xl font-bold tracking-tight text-slate-900 md:text-[28px]">Ringkasan {{ dashboard.tanggal }}</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900 md:text-[28px]">Ringkasan {{ formatIndonesianDate(dashboard.tanggal) }}</h1>
     </div>
     <div class="flex gap-2">
       <Link href="/pekerjaan/create" class="inline-flex items-center gap-2 rounded-xl bg-[#064e3b] px-4 py-2.5 text-sm font-bold text-white shadow-[0_8px_20px_rgba(6,78,59,.18)]"><Plus :size="17"/>Tambah Pekerjaan</Link>
@@ -114,12 +115,12 @@ onMounted(() => {
   <section class="mt-5 grid gap-5 xl:grid-cols-2">
     <article class="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_6px_22px_rgba(15,61,46,.035)]">
       <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4"><h2 class="font-bold text-slate-900">Pekerjaan terbaru</h2><Link href="/pekerjaan" class="text-xs font-bold text-emerald-700">Lihat semua</Link></div>
-      <div v-for="p in dashboard.pekerjaan_terbaru" :key="p.id" class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 last:border-0"><div class="min-w-0"><p class="truncate font-bold text-slate-800">{{p.jenis_pekerjaan?.nama}}</p><p class="mt-0.5 text-xs text-slate-500">{{p.tanggal}} · {{p.status}}</p></div><Link :href="`/pekerjaan/${p.id}`" class="ml-3 rounded-lg bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-600">Detail</Link></div>
+      <div v-for="p in dashboard.pekerjaan_terbaru" :key="p.id" class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 last:border-0"><div class="min-w-0"><p class="truncate font-bold text-slate-800">{{p.jenis_pekerjaan?.nama}}</p><p class="mt-0.5 text-xs text-slate-500">{{formatIndonesianDate(p.tanggal)}} · {{p.status}}</p></div><Link :href="`/pekerjaan/${p.id}`" class="ml-3 rounded-lg bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-600">Detail</Link></div>
       <div v-if="!dashboard.pekerjaan_terbaru.length" class="px-5 py-10 text-center text-sm text-slate-400">Belum ada pekerjaan.</div>
     </article>
     <article class="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_6px_22px_rgba(15,61,46,.035)]">
       <div class="border-b border-slate-100 px-5 py-4"><h2 class="font-bold text-slate-900">Pekerjaan belum selesai</h2></div>
-      <div v-for="p in dashboard.pekerjaan_belum_selesai" :key="p.id" class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 last:border-0"><div><p class="font-bold text-slate-800">{{p.jenis_pekerjaan?.nama}}</p><p class="mt-0.5 text-xs text-slate-500">{{p.tanggal}}</p></div><span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">{{p.status}}</span></div>
+      <div v-for="p in dashboard.pekerjaan_belum_selesai" :key="p.id" class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 last:border-0"><div><p class="font-bold text-slate-800">{{p.jenis_pekerjaan?.nama}}</p><p class="mt-0.5 text-xs text-slate-500">{{formatIndonesianDate(p.tanggal)}}</p></div><span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">{{p.status}}</span></div>
       <div v-if="!dashboard.pekerjaan_belum_selesai.length" class="px-5 py-10 text-center text-sm text-slate-400">Tidak ada pekerjaan aktif.</div>
     </article>
   </section>
