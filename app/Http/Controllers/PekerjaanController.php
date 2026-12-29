@@ -25,7 +25,7 @@ class PekerjaanController extends Controller
     }
     public function store(Request $request,PekerjaanService $service)
     {
-        $data=$request->validate(['tanggal'=>'required|date','jenis_pekerjaan_id'=>'required|exists:jenis_pekerjaan,id','deskripsi'=>'nullable|string','catatan'=>'nullable|string','status'=>'required|string','blok_ids'=>'array','blok_ids.*'=>'integer','pekerja_ids'=>'required|array|min:1','pekerja_ids.*'=>'exists:pekerja,id']);
+        $data=$request->validate(['tanggal'=>'required|date','jenis_pekerjaan_id'=>'required|exists:workforce_jenis_pekerjaan,id','deskripsi'=>'nullable|string','catatan'=>'nullable|string','status'=>'required|string','blok_ids'=>'array','blok_ids.*'=>'integer','pekerja_ids'=>'required|array|min:1','pekerja_ids.*'=>'exists:pekerja,id']);
         $extra=$request->except(['blok_ids','pekerja_ids','tanggal','jenis_pekerjaan_id','deskripsi','catatan','status']);
         $service->create(array_merge($data,$extra));
         return redirect()->route('pekerjaan.index')->with('success','Pekerjaan berhasil disimpan. Upah harian diperbarui.');

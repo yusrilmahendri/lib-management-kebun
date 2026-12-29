@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Pekerja;
 use App\Models\ProfilPekerja;
+use App\Models\JenisPekerjaan;
 use App\Services\PembayaranUpahService;
 use App\Services\WageCalculationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -96,5 +97,29 @@ class WageManagementTest extends TestCase
         $this->get('/upah-harian')->assertOk();
         $this->get('/pembayaran')->assertOk();
         $this->get('/laporan')->assertOk();
+    }
+
+    public function test_job_type_can_be_created_and_updated_without_legacy_table_errors(): void
+    {
+        $this->post('/jenis-pekerjaan', [
+            'nama' => 'Panen',
+            'deskripsi' => 'Pekerjaan panen',
+            'satuan' => 'Tandan',
+            'aktif' => true,
+        ])->assertSessionHasNoErrors();
+
+        $jobType = JenisPekerjaan::where('nama', 'Panen')->firstOrFail();
+
+        $this->patch("/jenis-pekerjaan/{$jobType->id}", [
+            'nama' => 'Panen Sawit',
+            'deskripsi' => 'Pekerjaan panen',
+            'satuan' => 'Tandan',
+            'aktif' => true,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('workforce_jenis_pekerjaan', [
+            'id' => $jobType->id,
+            'nama' => 'Panen Sawit',
+        ]);
     }
 }
