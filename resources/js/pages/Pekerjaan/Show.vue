@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import AppLayout from '../../components/AppLayout.vue';
 import { Link, useForm } from '@inertiajs/vue3';
-import { ArrowLeft, CalendarDays, MapPin, Users } from '@lucide/vue';
+import { ArrowLeft, CalendarDays, MapPin, Receipt, Users } from '@lucide/vue';
 import { formatIndonesianDate } from '../../dates';
 
 const props=defineProps<{pekerjaan:any}>();
 const form=useForm({status:props.pekerjaan.status,catatan:''});
 const update=()=>form.patch(`/pekerjaan/${props.pekerjaan.id}`);
+const rupiah=(value:number|string)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(value||0));
+const totalBiaya=()=>props.pekerjaan.biaya_operasional.reduce((total:number,item:any)=>total+Number(item.jumlah),0);
 const statusLabels: Record<string, string> = {
     direncanakan: 'Direncanakan',
     sedang_dikerjakan: 'Sedang dikerjakan',
@@ -77,6 +79,20 @@ const statusLabel = (status: string) => statusLabels[status] ?? status;
             <p v-else class="rounded-lg bg-slate-50 px-3 py-3 text-sm text-slate-500">Belum ada blok yang dipilih.</p>
           </section>
         </div>
+
+        <section class="border-t border-slate-100 px-5 py-5 sm:px-7">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3"><div class="grid h-9 w-9 place-items-center rounded-xl bg-amber-50 text-amber-700"><Receipt :size="18"/></div><div><h3 class="font-bold text-slate-900">Biaya Operasional</h3><p class="text-xs text-slate-500">Pengeluaran terkait pekerjaan ini disajikan satu kali.</p></div></div>
+            <div class="text-right"><p class="text-xs text-slate-500">Total biaya</p><p class="font-bold text-slate-900">{{rupiah(totalBiaya())}}</p></div>
+          </div>
+          <div v-if="pekerjaan.biaya_operasional?.length" class="divide-y divide-slate-100 rounded-xl border border-slate-200">
+            <div v-for="item in pekerjaan.biaya_operasional" :key="item.id" class="flex flex-wrap items-center justify-between gap-3 p-3.5">
+              <div><p class="font-semibold text-slate-800">{{item.nama}}</p><p class="mt-1 text-xs text-slate-500">{{item.kategori_biaya?.nama}} · {{item.tanggal}}</p><p class="mt-1 text-xs text-slate-400">{{item.bloks?.map((block:any)=>block.nama).join(', ')||'Biaya umum pekerjaan'}}</p></div>
+              <div class="text-right"><p class="font-bold text-slate-900">{{rupiah(item.jumlah)}}</p><p class="mt-1 text-xs text-slate-500">{{item.status_pembayaran==='sudah_dibayar'?'Sudah dibayar':'Belum dibayar'}}</p></div>
+            </div>
+          </div>
+          <p v-else class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Tidak ada biaya operasional yang dicatat bersama pekerjaan ini.</p>
+        </section>
 
         <form @submit.prevent="update" class="flex flex-col gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-7">
           <label class="w-full space-y-1.5 sm:max-w-sm">

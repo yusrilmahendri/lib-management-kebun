@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { LayoutDashboard, Users, Map, Sprout, ClipboardCheck, WalletCards, Banknote, ChartNoAxesCombined, Menu, X, CalendarDays, ChevronLeft } from '@lucide/vue';
+import { LayoutDashboard, Users, Map, Sprout, ClipboardCheck, WalletCards, Banknote, ChartNoAxesCombined, Menu, X, CalendarDays, ChevronLeft, Receipt } from '@lucide/vue';
 import { ref } from 'vue';
 const page = usePage<{ flash?: { success?: string } }>();
 const open=ref(false);
 const collapsed=ref(false);
-const nav=[{label:'Dashboard',href:'/dashboard',icon:LayoutDashboard},{label:'Data Pekerja',href:'/pekerja',icon:Users},{label:'Blok Kebun',href:'/blok-kebun',icon:Map},{label:'Jenis Pekerjaan',href:'/jenis-pekerjaan',icon:Sprout},{label:'Pekerjaan Harian',href:'/pekerjaan',icon:ClipboardCheck},{label:'Upah Harian',href:'/upah-harian',icon:WalletCards},{label:'Pembayaran Tunai',href:'/pembayaran',icon:Banknote},{label:'Laporan',href:'/laporan',icon:ChartNoAxesCombined}];
+const nav=[{label:'Dashboard',href:'/dashboard',icon:LayoutDashboard},{label:'Data Pekerja',href:'/pekerja',icon:Users},{label:'Blok Kebun',href:'/blok-kebun',icon:Map},{label:'Jenis Pekerjaan',href:'/jenis-pekerjaan',icon:Sprout},{label:'Pekerjaan Harian',href:'/pekerjaan',icon:ClipboardCheck},{label:'Upah Harian',href:'/upah-harian',icon:WalletCards},{label:'Pembayaran Tunai',href:'/pembayaran',icon:Banknote},{label:'Biaya Operasional',href:'/biaya-operasional',icon:Receipt},{label:'Laporan',href:'/laporan',icon:ChartNoAxesCombined}];
 </script>
 <template>
   <div class="min-h-screen bg-[#f4f7f5] text-[#172923] lg:flex">

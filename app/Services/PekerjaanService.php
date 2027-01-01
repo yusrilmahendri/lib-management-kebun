@@ -1,12 +1,19 @@
 <?php
+
 namespace App\Services;
+
 use App\Models\Pekerja;
 use App\Models\Pekerjaan;
 use App\Models\ReferensiBlokKebun;
 use Illuminate\Support\Facades\DB;
+
 class PekerjaanService
 {
-    public function __construct(private WageCalculationService $wages) {}
+    public function __construct(
+        private WageCalculationService $wages,
+        private OperationalCostService $operationalCosts,
+    ) {}
+
     public function create(array $data): Pekerjaan
     {
         return DB::transaction(function () use ($data) {
@@ -37,7 +44,9 @@ class PekerjaanService
                 $assignedBlokIds = $data['blok_pekerja_'.$workerId] ?? $data['blok_ids'] ?? [];
                 foreach ($assignedBlokIds as $jobBlockId) {
                     $block = $job->bloks()->where('blok_kebun_id', $jobBlockId)->first();
-                    if ($block) $assignment->blokAssignments()->attach($block->id);
+                    if ($block) {
+                        $assignment->blokAssignments()->attach($block->id);
+                    }
                 }
                 $bobot = (float) ($data['kehadiran_'.$workerId] ?? 1);
                 $tarifOverride = array_key_exists('tarif_'.$workerId, $data) ? (float) $data['tarif_'.$workerId] : null;
@@ -50,7 +59,9 @@ class PekerjaanService
                     $data['alasan_'.$workerId] ?? null
                 );
             }
-            return $job->load(['jenisPekerjaan','bloks.blok','penugasans.pekerja']);
+            $this->operationalCosts->createMany($data['biaya_operasional'] ?? [], $job);
+
+            return $job->load(['jenisPekerjaan', 'bloks.blok', 'penugasans.pekerja']);
         });
     }
 }

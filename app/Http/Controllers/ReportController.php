@@ -2,19 +2,45 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Services\ReportService;
-use App\Models\Pekerja;
 use App\Models\PembayaranUpah;
-use App\Models\ReferensiBlokKebun;
+use App\Services\ReportService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class ReportController extends Controller
 {
-    public function index(Request $request,ReportService $reports)
+    public function index(Request $request, ReportService $reports): Response
     {
-        $start=$request->string('start')->toString() ?: null;
-        $end=$request->string('end')->toString() ?: null;
-        return Inertia::render('Laporan/Index',['pekerjaan'=>$reports->pekerjaan($start,$end),'upah'=>$reports->upah($start,$end),'pembayaran'=>PembayaranUpah::with('details.upah.pekerja')->when($start,fn($q)=>$q->whereDate('tanggal_pembayaran','>=',$start))->when($end,fn($q)=>$q->whereDate('tanggal_pembayaran','<=',$end))->latest()->get(),'filters'=>['start'=>$start,'end'=>$end]]);
+        $filters = Validator::make($request->all(), [
+            'start' => ['nullable', 'date'],
+            'end' => ['nullable', 'date', 'after_or_equal:start'],
+        ])->validate();
+        $start = $filters['start'] ?? null;
+        $end = $filters['end'] ?? null;
+        $upah = $reports->upah($start, $end);
+        $biaya = $reports->biayaOperasional($start, $end);
+        $totalUpah = (float) $upah->sum('total_upah');
+        $upahDibayar = (float) $upah->sum('jumlah_dibayar');
+
+        return Inertia::render('Laporan/Index', [
+            'pekerjaan' => $reports->pekerjaan($start, $end),
+            'upah' => $upah,
+            'pembayaran' => PembayaranUpah::with('details.upah.pekerja')
+                ->when($start, fn ($query) => $query->whereDate('tanggal_pembayaran', '>=', $start))
+                ->when($end, fn ($query) => $query->whereDate('tanggal_pembayaran', '<=', $end))
+                ->latest()
+                ->get(),
+            'biaya' => $biaya,
+            'ringkasan' => [
+                'total_upah_nonpanen' => $totalUpah,
+                'total_upah_dibayar' => $upahDibayar,
+                'total_upah_belum_dibayar' => max(0, $totalUpah - $upahDibayar),
+                'total_biaya_pekerjaan_kebun' => $totalUpah + $biaya['total'],
+                'pengeluaran_kas' => $upahDibayar + $biaya['dibayar'],
+            ],
+            'filters' => ['start' => $start, 'end' => $end],
+        ]);
     }
 }
