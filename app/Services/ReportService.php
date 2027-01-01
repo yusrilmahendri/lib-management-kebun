@@ -6,11 +6,14 @@ use App\Models\BiayaOperasional;
 use App\Models\Pekerjaan;
 use App\Models\UpahHarian;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class ReportService
 {
-    public function pekerjaan(?string $start, ?string $end): Collection
+    public function pekerjaan(?string $start, ?string $end): EloquentCollection
     {
         $q = Pekerjaan::query()->with(['jenisPekerjaan', 'bloks.blok', 'penugasans.pekerja']);
         if ($start) {
@@ -23,9 +26,9 @@ class ReportService
         return $q->latest('tanggal')->get();
     }
 
-    public function upah(?string $start, ?string $end): Collection
+    public function upah(?string $start, ?string $end): EloquentCollection
     {
-        $q = UpahHarian::query()->with('pekerja');
+        $q = UpahHarian::query()->with('pekerja')->whereNull('deleted_at');
         if ($start) {
             $q->whereDate('tanggal', '>=', $start);
         }
@@ -118,6 +121,194 @@ class ReportService
             'dibayar' => (float) $items->where('status_pembayaran', 'sudah_dibayar')->sum('jumlah'),
             'belum_dibayar' => (float) $items->where('status_pembayaran', 'belum_dibayar')->sum('jumlah'),
         ];
+    }
+
+    /**
+     * @param  array<int, int>  $upahIds
+     * @return Collection<int, object>
+     */
+    public function pembayaranTercatatUntukUpah(array $upahIds): Collection
+    {
+        if ($upahIds === []) {
+            return collect();
+        }
+
+        return $this->pembayaranUpahQuery($upahIds)
+            ->select([
+                'detail.upah_harian_id',
+                'detail.nominal',
+                'payment.id as pembayaran_id',
+                'payment.tanggal_pembayaran',
+                'payment.nomor_rekap',
+            ])
+            ->orderBy('payment.tanggal_pembayaran')
+            ->orderBy('payment.id')
+            ->get();
+    }
+
+    /**
+     * @param  array<int, int>  $upahIds
+     */
+    public function totalPembayaranTercatatUntukUpah(array $upahIds): float
+    {
+        if ($upahIds === []) {
+            return 0.0;
+        }
+
+        return (float) $this->pembayaranUpahQuery($upahIds)->sum('detail.nominal');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rekapHarian(string $tanggal): array
+    {
+        $upah = $this->upah($tanggal, $tanggal);
+        $jobs = Pekerjaan::query()
+            ->with([
+                'jenisPekerjaan:id,nama',
+                'bloks.blok:id,nama',
+                'penugasans.pekerja:id,nama',
+                'penugasans.blokAssignments.blok:id,nama',
+            ])
+            ->whereDate('tanggal', $tanggal)
+            ->orderBy('id')
+            ->get();
+        $biaya = $this->biayaOperasional($tanggal, $tanggal);
+        $pembayaran = $this->pembayaranTercatatUntukUpah($upah->modelKeys());
+        $pembayaranPerUpah = $pembayaran->groupBy('upah_harian_id');
+        $pekerja = [];
+
+        foreach ($upah as $dailyWage) {
+            $pekerjaId = (int) $dailyWage->pekerja_id;
+            $pekerja[$pekerjaId] = [
+                'nama' => $dailyWage->nama_pekerja_snapshot
+                    ?: ($dailyWage->pekerja?->nama ?? 'Pekerja tidak tersedia'),
+                'jenis_pekerjaan' => [],
+                'blok' => [],
+                'kehadiran' => $dailyWage->kehadiran,
+                'hok' => (float) $dailyWage->bobot_kehadiran,
+                'tarif_harian' => (float) $dailyWage->tarif_harian,
+                'total_upah' => (float) $dailyWage->total_upah,
+                'status_pembayaran' => $dailyWage->status_pembayaran,
+                'pembayaran' => $pembayaranPerUpah->get($dailyWage->id, collect())
+                    ->map(static fn (object $payment): array => [
+                        'tanggal' => Carbon::parse($payment->tanggal_pembayaran)->toDateString(),
+                        'nomor_rekap' => $payment->nomor_rekap,
+                        'nominal' => (float) $payment->nominal,
+                    ])
+                    ->all(),
+            ];
+        }
+
+        $kegiatan = [];
+        $blockIds = [];
+
+        foreach ($jobs as $job) {
+            $jenisPekerjaan = $job->jenisPekerjaan?->nama ?? 'Jenis pekerjaan tidak tersedia';
+
+            foreach ($job->penugasans as $assignment) {
+                $pekerjaId = (int) $assignment->pekerja_id;
+                $pekerja[$pekerjaId] ??= [
+                    'nama' => $assignment->nama_pekerja_snapshot
+                        ?: ($assignment->pekerja?->nama ?? 'Pekerja tidak tersedia'),
+                    'jenis_pekerjaan' => [],
+                    'blok' => [],
+                    'kehadiran' => null,
+                    'hok' => 0.0,
+                    'tarif_harian' => null,
+                    'total_upah' => null,
+                    'status_pembayaran' => null,
+                    'pembayaran' => [],
+                ];
+                $pekerja[$pekerjaId]['jenis_pekerjaan'][$jenisPekerjaan] = $jenisPekerjaan;
+
+                foreach ($assignment->blokAssignments as $assignedBlock) {
+                    $blockName = $assignedBlock->nama_blok_snapshot
+                        ?: ($assignedBlock->blok?->nama ?? 'Blok tidak tersedia');
+                    $pekerja[$pekerjaId]['blok'][$assignedBlock->blok_kebun_id] = $blockName;
+                }
+            }
+
+            if ($job->bloks->isEmpty()) {
+                $kegiatan[] = [
+                    'jenis_pekerjaan' => $jenisPekerjaan,
+                    'blok' => 'Belum dialokasikan',
+                    'pekerja' => $job->penugasans
+                        ->map(static fn ($assignment): string => $assignment->nama_pekerja_snapshot
+                            ?: ($assignment->pekerja?->nama ?? 'Pekerja tidak tersedia'))
+                        ->unique()
+                        ->join(', '),
+                    'realisasi' => null,
+                    'satuan' => null,
+                    'status' => $job->status,
+                ];
+
+                continue;
+            }
+
+            foreach ($job->bloks as $jobBlock) {
+                $blockIds[$jobBlock->blok_kebun_id] = true;
+                $workerNames = $job->penugasans
+                    ->filter(static fn ($assignment): bool => $assignment->blokAssignments
+                        ->contains('id', $jobBlock->id))
+                    ->map(static fn ($assignment): string => $assignment->nama_pekerja_snapshot
+                        ?: ($assignment->pekerja?->nama ?? 'Pekerja tidak tersedia'))
+                    ->unique()
+                    ->values();
+
+                $kegiatan[] = [
+                    'jenis_pekerjaan' => $jenisPekerjaan,
+                    'blok' => $jobBlock->nama_blok_snapshot ?: ($jobBlock->blok?->nama ?? 'Blok tidak tersedia'),
+                    'pekerja' => $workerNames->join(', ') ?: 'Belum ada pekerja yang ditugaskan',
+                    'realisasi' => $jobBlock->realisasi,
+                    'satuan' => $jobBlock->satuan,
+                    'status' => $job->status,
+                ];
+            }
+        }
+
+        $pekerja = collect($pekerja)
+            ->map(static function (array $worker): array {
+                $worker['jenis_pekerjaan'] = collect($worker['jenis_pekerjaan'])->values()->all();
+                $worker['blok'] = collect($worker['blok'])->values()->all();
+
+                return $worker;
+            })
+            ->sortBy('nama')
+            ->values();
+        $totalUpah = (float) $upah->sum('total_upah');
+        $totalUpahDibayar = $this->totalPembayaranTercatatUntukUpah($upah->modelKeys());
+
+        return [
+            'tanggal' => $tanggal,
+            'pekerja' => $pekerja,
+            'kegiatan' => $kegiatan,
+            'biaya' => $biaya['items'],
+            'jumlah_pekerja' => $pekerja->count(),
+            'jumlah_blok' => count($blockIds),
+            'jumlah_kegiatan' => $jobs->count(),
+            'total_hok' => (float) $upah->sum('bobot_kehadiran'),
+            'ringkasan' => [
+                'total_upah_harian' => $totalUpah,
+                'total_biaya_operasional' => $biaya['total'],
+                'total_biaya_kegiatan_kebun' => $totalUpah + $biaya['total'],
+                'total_upah_dibayar' => $totalUpahDibayar,
+                'total_upah_belum_dibayar' => max(0, $totalUpah - $totalUpahDibayar),
+                'total_pengeluaran_kas' => $totalUpahDibayar + $biaya['dibayar'],
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<int, int>  $upahIds
+     */
+    private function pembayaranUpahQuery(array $upahIds): QueryBuilder
+    {
+        return DB::table('workforce_detail_pembayaran as detail')
+            ->join('workforce_pembayaran as payment', 'payment.id', '=', 'detail.pembayaran_id')
+            ->whereNull('payment.deleted_at')
+            ->whereIn('detail.upah_harian_id', $upahIds);
     }
 
     /**

@@ -97,14 +97,54 @@ class BiayaOperasionalController extends Controller
     public function show(BiayaOperasional $biayaOperasional): Response
     {
         $biayaOperasional->load(['kategoriBiaya', 'bloks', 'pekerjaans.jenisPekerjaan']);
+        $riwayat = DB::table('workforce_activity_logs')
+            ->where('entitas', 'biaya_operasional')
+            ->where('entitas_id', $biayaOperasional->id)
+            ->latest('id')
+            ->get()
+            ->map(function (object $activity): object {
+                $activity->detail = $activity->detail === null
+                    ? null
+                    : json_decode((string) $activity->detail, true, flags: JSON_THROW_ON_ERROR);
+
+                return $activity;
+            });
+        $snapshots = $riwayat->flatMap(static fn (object $activity): array => array_values(array_filter([
+            $activity->detail['sebelum'] ?? null,
+            $activity->detail['sesudah'] ?? null,
+        ], 'is_array')));
+        $categoryIds = $snapshots->pluck('kategori_biaya_id')->filter()->unique()->all();
+        $blockIds = $snapshots->flatMap(
+            static fn (array $snapshot): array => is_array($snapshot['blok_ids'] ?? null)
+                ? $snapshot['blok_ids']
+                : [],
+        )->filter()->unique()->all();
+        $jobIds = $snapshots->flatMap(
+            static fn (array $snapshot): array => is_array($snapshot['pekerjaan_ids'] ?? null)
+                ? $snapshot['pekerjaan_ids']
+                : [],
+        )->filter()->unique()->all();
 
         return Inertia::render('BiayaOperasional/Show', [
             'biaya' => $biayaOperasional,
-            'riwayat' => DB::table('workforce_activity_logs')
-                ->where('entitas', 'biaya_operasional')
-                ->where('entitas_id', $biayaOperasional->id)
-                ->latest('id')
-                ->get(),
+            'riwayat' => $riwayat,
+            'activityReferences' => [
+                'categories' => KategoriBiaya::query()
+                    ->whereKey($categoryIds)
+                    ->get(['id', 'nama'])
+                    ->mapWithKeys(static fn (KategoriBiaya $category): array => [$category->id => $category->nama]),
+                'blocks' => ReferensiBlokKebun::query()
+                    ->whereKey($blockIds)
+                    ->get(['id', 'nama'])
+                    ->mapWithKeys(static fn (ReferensiBlokKebun $block): array => [$block->id => $block->nama]),
+                'jobs' => Pekerjaan::withTrashed()
+                    ->with('jenisPekerjaan')
+                    ->whereKey($jobIds)
+                    ->get(['id', 'jenis_pekerjaan_id', 'tanggal'])
+                    ->mapWithKeys(static fn (Pekerjaan $job): array => [
+                        $job->id => ($job->jenisPekerjaan?->nama ?? 'Pekerjaan').' · '.$job->tanggal->format('d/m/Y'),
+                    ]),
+            ],
         ]);
     }
 

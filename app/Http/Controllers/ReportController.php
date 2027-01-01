@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\PembayaranUpah;
 use App\Services\ReportService;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
@@ -22,7 +23,7 @@ class ReportController extends Controller
         $upah = $reports->upah($start, $end);
         $biaya = $reports->biayaOperasional($start, $end);
         $totalUpah = (float) $upah->sum('total_upah');
-        $upahDibayar = (float) $upah->sum('jumlah_dibayar');
+        $upahDibayar = $reports->totalPembayaranTercatatUntukUpah($upah->modelKeys());
 
         return Inertia::render('Laporan/Index', [
             'pekerjaan' => $reports->pekerjaan($start, $end),
@@ -41,6 +42,17 @@ class ReportController extends Controller
                 'pengeluaran_kas' => $upahDibayar + $biaya['dibayar'],
             ],
             'filters' => ['start' => $start, 'end' => $end],
+        ]);
+    }
+
+    public function dailyPrint(Request $request, ReportService $reports): View
+    {
+        $filters = $request->validate([
+            'tanggal' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        return view('reports.rekap-harian-print', [
+            'report' => $reports->rekapHarian($filters['tanggal']),
         ]);
     }
 }

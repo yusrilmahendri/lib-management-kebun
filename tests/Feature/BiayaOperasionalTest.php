@@ -3,15 +3,19 @@
 namespace Tests\Feature;
 
 use App\Models\BiayaOperasional;
+use App\Models\DetailPembayaranUpah;
 use App\Models\JenisPekerjaan;
 use App\Models\KategoriBiaya;
 use App\Models\Pekerja;
 use App\Models\Pekerjaan;
+use App\Models\PembayaranUpah;
 use App\Models\ProfilPekerja;
 use App\Models\ReferensiBlokKebun;
 use App\Models\UpahHarian;
 use App\Services\DashboardService;
+use App\Services\PembayaranUpahService;
 use App\Services\ReportService;
+use App\Services\WageCalculationService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -171,6 +175,17 @@ class BiayaOperasionalTest extends TestCase
             'status_pembayaran' => 'dibayar_sebagian',
             'jumlah_dibayar' => 35000,
         ]);
+        $payment = PembayaranUpah::create([
+            'tanggal_pembayaran' => '2027-01-01',
+            'metode' => 'cash',
+            'total_nominal' => 35000,
+            'nomor_rekap' => 'CASH-20270101-001',
+        ]);
+        DetailPembayaranUpah::create([
+            'pembayaran_id' => $payment->id,
+            'upah_harian_id' => UpahHarian::query()->firstOrFail()->id,
+            'nominal' => 35000,
+        ]);
         $category = $this->activeCategory();
         $this->storeCosts($category, [
             ['tanggal' => '2027-01-01', 'nama' => 'Konsumsi dibayar', 'jumlah' => 50000],
@@ -188,6 +203,198 @@ class BiayaOperasionalTest extends TestCase
         $this->assertSame(35000.0, $dashboard['total_upah_dibayar']);
         $this->assertSame(65000.0, $dashboard['total_upah_belum_dibayar']);
         $this->assertSame(85000.0, $dashboard['total_pengeluaran_kas']);
+    }
+
+    public function test_daily_operational_report_aggregates_unique_workers_and_uses_actual_block_assignments(): void
+    {
+        $firstWorker = $this->createWorker('Sari', 100000);
+        $secondWorker = $this->createWorker('Budi', 50000);
+        $otherDayWorker = $this->createWorker('Rina', 70000);
+        $blocks = [
+            ReferensiBlokKebun::create(['nama' => 'Blok Utara']),
+            ReferensiBlokKebun::create(['nama' => 'Blok Selatan']),
+        ];
+        $fertilizing = JenisPekerjaan::create([
+            'nama' => 'Pemupukan Report',
+            'satuan' => 'Karung',
+            'aktif' => true,
+        ]);
+        $weeding = JenisPekerjaan::create([
+            'nama' => 'Penyiangan Report',
+            'satuan' => 'Hektare',
+            'aktif' => true,
+        ]);
+        $firstJob = $this->createJob($fertilizing, '2027-01-01', $blocks);
+        $firstJobBlocks = $firstJob->bloks->keyBy('blok_kebun_id');
+        $firstAssignment = $firstJob->penugasans()->create([
+            'pekerja_id' => $firstWorker->id,
+            'nama_pekerja_snapshot' => $firstWorker->nama,
+        ]);
+        $firstAssignment->blokAssignments()->attach($firstJobBlocks->pluck('id')->all());
+
+        $secondJob = $this->createJob($weeding, '2027-01-01', [$blocks[1], $blocks[0]]);
+        $secondJobBlocks = $secondJob->bloks->keyBy('blok_kebun_id');
+        $southAssignment = $secondJob->penugasans()->create([
+            'pekerja_id' => $firstWorker->id,
+            'nama_pekerja_snapshot' => $firstWorker->nama,
+        ]);
+        $southAssignment->blokAssignments()->attach($secondJobBlocks[$blocks[1]->id]->id);
+        $northAssignment = $secondJob->penugasans()->create([
+            'pekerja_id' => $secondWorker->id,
+            'nama_pekerja_snapshot' => $secondWorker->nama,
+        ]);
+        $northAssignment->blokAssignments()->attach($secondJobBlocks[$blocks[0]->id]->id);
+
+        UpahHarian::create([
+            'pekerja_id' => $firstWorker->id,
+            'nama_pekerja_snapshot' => $firstWorker->nama,
+            'tanggal' => '2027-01-01',
+            'tarif_harian' => 100000,
+            'bobot_kehadiran' => 1,
+            'total_upah' => 100000,
+            'kehadiran' => 'penuh',
+            'status_pembayaran' => 'dibayar_sebagian',
+            'jumlah_dibayar' => 50000,
+        ]);
+        UpahHarian::create([
+            'pekerja_id' => $secondWorker->id,
+            'nama_pekerja_snapshot' => $secondWorker->nama,
+            'tanggal' => '2027-01-01',
+            'tarif_harian' => 50000,
+            'bobot_kehadiran' => 0.5,
+            'total_upah' => 25000,
+            'kehadiran' => 'setengah',
+            'status_pembayaran' => 'dibayar_sebagian',
+            'jumlah_dibayar' => 10000,
+        ]);
+        $payment = PembayaranUpah::create([
+            'tanggal_pembayaran' => '2027-01-02',
+            'metode' => 'cash',
+            'total_nominal' => 50000,
+            'nomor_rekap' => 'CASH-20270102-001',
+        ]);
+        DetailPembayaranUpah::create([
+            'pembayaran_id' => $payment->id,
+            'upah_harian_id' => UpahHarian::query()->where('pekerja_id', $firstWorker->id)->value('id'),
+            'nominal' => 50000,
+        ]);
+
+        $otherDayJob = $this->createJob($fertilizing, '2027-01-02', [$blocks[0]]);
+        $otherDayJob->penugasans()->create([
+            'pekerja_id' => $otherDayWorker->id,
+            'nama_pekerja_snapshot' => $otherDayWorker->nama,
+        ]);
+        $otherDayWage = UpahHarian::create([
+            'pekerja_id' => $otherDayWorker->id,
+            'nama_pekerja_snapshot' => $otherDayWorker->nama,
+            'tanggal' => '2027-01-02',
+            'tarif_harian' => 70000,
+            'bobot_kehadiran' => 1,
+            'total_upah' => 70000,
+            'kehadiran' => 'penuh',
+            'status_pembayaran' => 'sudah_dibayar',
+            'jumlah_dibayar' => 70000,
+        ]);
+        $otherDayPayment = PembayaranUpah::create([
+            'tanggal_pembayaran' => '2027-01-02',
+            'metode' => 'cash',
+            'total_nominal' => 70000,
+            'nomor_rekap' => 'CASH-20270102-002',
+        ]);
+        DetailPembayaranUpah::create([
+            'pembayaran_id' => $otherDayPayment->id,
+            'upah_harian_id' => $otherDayWage->id,
+            'nominal' => 70000,
+        ]);
+
+        $fuelCategory = KategoriBiaya::create(['nama' => 'Bensin report', 'status' => 'aktif']);
+        $foodCategory = KategoriBiaya::create(['nama' => 'Konsumsi report', 'status' => 'aktif']);
+        $fuel = BiayaOperasional::create([
+            'kategori_biaya_id' => $fuelCategory->id,
+            'tanggal' => '2027-01-01',
+            'nama' => 'Bensin mobil',
+            'jumlah' => 30000,
+            'metode_pembayaran' => 'tunai',
+            'status_pembayaran' => 'sudah_dibayar',
+        ]);
+        $sharedFood = BiayaOperasional::create([
+            'kategori_biaya_id' => $foodCategory->id,
+            'tanggal' => '2027-01-01',
+            'nama' => 'Kue pekerja',
+            'jumlah' => 5000,
+            'metode_pembayaran' => 'tunai',
+            'status_pembayaran' => 'belum_dibayar',
+        ]);
+        $sharedFood->bloks()->sync(array_map(
+            static fn (ReferensiBlokKebun $block): int => $block->id,
+            $blocks,
+        ));
+        $sharedFood->pekerjaans()->sync([$firstJob->id, $secondJob->id]);
+        BiayaOperasional::create([
+            'kategori_biaya_id' => $fuelCategory->id,
+            'tanggal' => '2027-01-02',
+            'nama' => 'Biaya tanggal lain',
+            'jumlah' => 90000,
+            'metode_pembayaran' => 'tunai',
+            'status_pembayaran' => 'sudah_dibayar',
+        ]);
+
+        $report = app(ReportService::class)->rekapHarian('2027-01-01');
+
+        $this->assertSame(2, $report['jumlah_pekerja']);
+        $this->assertSame(2, $report['jumlah_blok']);
+        $this->assertSame(2, $report['jumlah_kegiatan']);
+        $this->assertSame(1.5, $report['total_hok']);
+        $workersByName = $report['pekerja']->keyBy('nama');
+        $this->assertSame(['Budi', 'Sari'], $report['pekerja']->pluck('nama')->all());
+        $this->assertSame(['Blok Utara', 'Blok Selatan'], $workersByName->get('Sari')['blok']);
+        $this->assertSame('Sari', $report['kegiatan'][2]['pekerja']);
+        $this->assertSame('Budi', $report['kegiatan'][3]['pekerja']);
+        $this->assertSame(2, $report['biaya']->count());
+        $this->assertSame(35000.0, $report['ringkasan']['total_biaya_operasional']);
+        $this->assertSame(125000.0, $report['ringkasan']['total_upah_harian']);
+        $this->assertSame(50000.0, $report['ringkasan']['total_upah_dibayar']);
+        $this->assertSame(75000.0, $report['ringkasan']['total_upah_belum_dibayar']);
+        $this->assertSame(160000.0, $report['ringkasan']['total_biaya_kegiatan_kebun']);
+        $this->assertSame(80000.0, $report['ringkasan']['total_pengeluaran_kas']);
+        $this->assertSame('2027-01-02', $workersByName->get('Sari')['pembayaran'][0]['tanggal']);
+
+        $dashboard = app(DashboardService::class)(['tanggal' => '2027-01-01']);
+        $this->assertSame($dashboard['total_upah_harian'], $report['ringkasan']['total_upah_harian']);
+        $this->assertSame($dashboard['total_biaya_operasional'], $report['ringkasan']['total_biaya_operasional']);
+        $this->assertSame($dashboard['total_biaya_pekerjaan_kebun'], $report['ringkasan']['total_biaya_kegiatan_kebun']);
+        $this->assertSame($dashboard['total_upah_dibayar'], $report['ringkasan']['total_upah_dibayar']);
+        $this->assertSame($dashboard['total_pengeluaran_kas'], $report['ringkasan']['total_pengeluaran_kas']);
+    }
+
+    public function test_daily_print_route_validates_date_and_uses_a_dedicated_view(): void
+    {
+        $this->get('/laporan/harian/cetak?tanggal=2027-01-01')
+            ->assertOk()
+            ->assertViewIs('reports.rekap-harian-print')
+            ->assertSee('Rekap Harian Operasional Kebun')
+            ->assertDontSee('Pembayaran Tunai');
+
+        $this->get('/laporan/harian/cetak?tanggal=kemarin')
+            ->assertInvalid(['tanggal']);
+    }
+
+    public function test_cash_receipt_only_lists_wages_with_a_recorded_payment(): void
+    {
+        $paidWorker = $this->createWorker('Pekerja Dibayar', 100000);
+        $unpaidWorker = $this->createWorker('Pekerja Belum Dibayar', 80000);
+        $paidWage = app(WageCalculationService::class)
+            ->ensureDailyWage($paidWorker, '2027-01-01');
+        app(WageCalculationService::class)
+            ->ensureDailyWage($unpaidWorker, '2027-01-01');
+        $payment = app(PembayaranUpahService::class)->pay([$paidWage->id], '2027-01-02');
+
+        $this->get(route('pembayaran.cetak', $payment->id))
+            ->assertOk()
+            ->assertViewIs('reports.bukti-pembayaran-print')
+            ->assertSee('Pekerja Dibayar')
+            ->assertSee('02/01/2027')
+            ->assertDontSee('Pekerja Belum Dibayar');
     }
 
     public function test_dashboard_filters_keep_general_costs_separate_from_worker_allocation(): void
@@ -241,6 +448,23 @@ class BiayaOperasionalTest extends TestCase
 
         $this->assertSoftDeleted('workforce_biaya_operasional', ['id' => $cost->id]);
         $this->assertDatabaseCount('workforce_activity_logs', 3);
+    }
+
+    public function test_cost_history_is_returned_as_readable_snapshot_data(): void
+    {
+        $category = $this->activeCategory();
+        $this->storeCosts($category, [
+            ['tanggal' => '2027-01-01', 'nama' => 'Konsumsi pekerja', 'jumlah' => 25000],
+        ]);
+        $cost = BiayaOperasional::query()->firstOrFail();
+
+        $this->get(route('biaya-operasional.show', $cost))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('BiayaOperasional/Show')
+                ->where('riwayat.0.aksi', 'ditambahkan')
+                ->where('riwayat.0.detail.sesudah.nama', 'Konsumsi pekerja')
+                ->where('activityReferences.categories.'.$category->id, $category->nama)
+            );
     }
 
     public function test_category_management_preserves_categories_used_by_transactions(): void

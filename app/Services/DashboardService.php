@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
 
 class DashboardService
 {
+    public function __construct(private ReportService $reports) {}
+
     /**
      * @param  array<string, mixed>|string|null  $options
      * @return array<string, mixed>
@@ -48,7 +50,7 @@ class DashboardService
             ->where('status_pembayaran', 'sudah_dibayar')
             ->sum('jumlah');
         $wageTotal = (float) (clone $wages)->sum('total_upah');
-        $wagePaid = (float) (clone $wages)->sum('jumlah_dibayar');
+        $wagePaid = $this->reports->totalPembayaranTercatatUntukUpah((clone $wages)->pluck('id')->all());
         $operationalPaid = (float) (clone $operationalCosts)
             ->where('status_pembayaran', 'sudah_dibayar')
             ->sum('jumlah');
@@ -154,7 +156,10 @@ class DashboardService
      */
     private function wageQuery(string $start, string $end, array $filters): Builder
     {
-        $query = UpahHarian::query()->whereDate('tanggal', '>=', $start)->whereDate('tanggal', '<=', $end);
+        $query = UpahHarian::query()
+            ->whereNull('deleted_at')
+            ->whereDate('tanggal', '>=', $start)
+            ->whereDate('tanggal', '<=', $end);
         $hasJobFilter = filled($filters['jenis_id']) || filled($filters['blok_id']);
 
         if (filled($filters['pekerja_id']) && ! $hasJobFilter) {
